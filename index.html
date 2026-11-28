@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tinta sobre Água</title>
+<meta name="description" content="Pingue tinta na água e arraste uma lente de vidro que distorce até o título. Experimento interativo em WebGL2.">
+<meta name="theme-color" content="#0b4450">
+<link rel="canonical" href="https://marlonred.github.io/tinta-sobre-agua/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="Tinta sobre Água">
+<meta property="og:description" content="Pingue tinta na água e arraste uma lente de vidro que distorce até o título. Experimento interativo em WebGL2.">
+<meta property="og:url" content="https://marlonred.github.io/tinta-sobre-agua/">
+<meta property="og:image" content="https://marlonred.github.io/tinta-sobre-agua/preview.jpg">
+<meta property="og:image:alt" content="Tinta marmorizada colorida com uma lente e cards de vidro">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<style>
+/* Layout: uma bacia de tinta em tela cheia; título e lente em cima, amostras de vidro e bancada embaixo, tudo alinhado à esquerda. */
+:root {
+  color-scheme: dark;
+  --noite: #071f2b;
+  --petroleo: #0b4450;
+  --indigo: #202b66;
+  --garanca: #a3264d;
+  --acafrao: #f5b83d;
+  --verdete: #2fa58e;
+  --osso: #fff3e0;
+  --display: "Dela Gothic One", "Arial Black", Impact, sans-serif;
+  --texto: "Zen Kaku Gothic New", "Segoe UI", system-ui, sans-serif;
+  --vao: clamp(0.75rem, 1.4vw, 1.25rem);
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--petroleo);
+  color: var(--osso);
+  font: 500 1rem/1.5 var(--texto);
+  -webkit-tap-highlight-color: transparent;
+}
+#tinta { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#bacia {
+  position: relative;
+  min-height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto;
+  gap: var(--vao);
+  padding-block: clamp(1.25rem, 3vw, 2.5rem);
+  padding-left: max(clamp(1rem, 3.4vw, 3.5rem), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(1rem, 3.4vw, 3.5rem), env(safe-area-inset-right, 0px));
+  cursor: crosshair;
+  overflow: hidden;
+}
+#palco { min-height: 25rem; min-width: 0; }
+h1 {
+  margin: 0;
+  width: fit-content;
+  font: 400 clamp(2.5rem, 7.6vw, 7.5rem)/1.04 var(--display);
+  user-select: none;
+  -webkit-user-select: none;
+}
+h1 span { display: block; white-space: nowrap; }
+.webgl h1 { color: transparent; }
+#lente {
+  position: absolute;
+  left: 0; top: 0;
+  width: var(--lente, 240px);
+  height: var(--lente, 240px);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  will-change: transform;
+}
+#lente:active { cursor: grabbing; }
+
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 0.6rem; font-weight: 700; }
+.etiqueta {
+  width: fit-content;
+  padding: 0.2rem 0.75rem;
+  border-radius: 0.5rem;
+  background: rgb(7 31 43 / 0.82);
+}
+.amostras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--vao); }
+.amostra {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  padding: 1.4rem 1.6rem;
+  border-radius: 28px;
+  cursor: pointer;
+  transition: transform 160ms ease-out;
+}
+.amostra:active { transform: scale(0.975); }
+.amostra input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.amostra strong { font: 400 1.35rem/1.15 var(--display); }
+.amostra .uso { font-size: 0.95rem; max-width: 34ch; }
+.amostra::after {
+  content: "";
+  position: absolute;
+  top: 1.45rem; right: 1.5rem;
+  width: 1.15rem; height: 1.15rem;
+  border: 2px solid var(--osso);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.amostra:has(:checked)::after { background: var(--acafrao); box-shadow: inset 0 0 0 3px var(--noite); border-color: var(--acafrao); }
+
+#bancada {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem 2rem;
+  padding: 1rem 1.6rem;
+  border-radius: 24px;
+  cursor: default;
+}
+.tintas { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.tintas legend { float: left; margin: 0 0.6rem 0 0; }
+.cor { position: relative; display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+.cor input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cor i { width: 28px; height: 28px; border-radius: 50%; background: var(--c); border: 2px solid var(--osso); transition: transform 160ms ease-out; }
+.cor:active i { transform: scale(0.86); }
+.cor:has(:checked) i { outline: 3px solid var(--acafrao); outline-offset: 2px; }
+.cor i.mistura { background: conic-gradient(var(--acafrao) 0 25%, var(--garanca) 0 50%, var(--verdete) 0 75%, var(--indigo) 0); }
+.curva { display: flex; align-items: center; gap: 0.75rem; font-weight: 700; flex: 1 1 14rem; min-width: 0; }
+.curva input { flex: 1; min-width: 5rem; height: 44px; accent-color: var(--acafrao); cursor: pointer; }
+.acoes { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.acoes button {
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  border: 2px solid rgb(255 243 224 / 0.6);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--osso);
+  font: 700 1rem/1.2 var(--texto);
+  cursor: pointer;
+  transition: transform 100ms ease-out, background-color 160ms ease-out;
+}
+.acoes button:active { transform: scale(0.96); }
+.acoes .principal { background: var(--acafrao); border-color: var(--acafrao); color: var(--noite); }
+@media (hover: hover) {
+  .acoes button:not(.principal):hover { background: rgb(255 243 224 / 0.14); }
+}
+#lente:focus-visible, .acoes button:focus-visible, .curva input:focus-visible,
+.amostra:has(:focus-visible), .cor:has(:focus-visible) {
+  outline: 3px solid var(--osso);
+  outline-offset: 3px;
+}
+.cor:has(:focus-visible) { border-radius: 50%; outline-offset: 0; }
+.oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#aviso { margin: 0; flex-basis: 100%; }
+
+/* Sem WebGL: CSS puro, com desfoque comum. */
+.sem-webgl #tinta { display: none; }
+.sem-webgl body {
+  background:
+    radial-gradient(circle at 82% 22%, var(--acafrao) 0 5%, var(--garanca) 5.2% 10%, var(--verdete) 10.2% 14%, transparent 14.2%),
+    radial-gradient(ellipse at 20% 90%, var(--garanca), transparent 48%),
+    radial-gradient(ellipse at 75% 70%, var(--indigo), transparent 55%),
+    var(--petroleo);
+  background-attachment: fixed;
+}
+.sem-webgl #lente, .sem-webgl .amostra, .sem-webgl #bancada {
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid rgb(255 243 224 / 0.5);
+  box-shadow: 0 12px 36px rgb(7 31 43 / 0.35), inset 0 1px 0 rgb(255 243 224 / 0.6);
+}
+.sem-webgl .amostra, .sem-webgl #bancada { background: rgb(7 31 43 / 0.68); }
+.sem-webgl .curva { display: none; }
+.sem-webgl #lente { -webkit-backdrop-filter: blur(3px) saturate(170%); backdrop-filter: blur(3px) saturate(170%); }
+.sem-webgl:has(#vidro-jateado:checked) #lente { -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); background: rgb(255 243 224 / 0.14); }
+.sem-webgl:has(#vidro-canelado:checked) #lente { background: repeating-linear-gradient(90deg, rgb(255 243 224 / 0.3) 0 2px, rgb(7 31 43 / 0.22) 12px, transparent 22px); }
+.pingo {
+  position: fixed;
+  width: 120px; height: 120px;
+  margin: -60px 0 0 -60px;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: abrir 700ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes abrir { from { transform: scale(0); } }
+
+@media (max-width: 760px) {
+  h1 { font-size: clamp(1.5rem, 9.5vw, 4.5rem); }
+  #palco { min-height: 21rem; }
+  .amostras { grid-template-columns: minmax(0, 1fr); }
+  .amostra { padding: 1rem 3.5rem 1rem 1.25rem; border-radius: 22px; gap: 0.15rem; }
+  .amostra::after { top: 1.1rem; right: 1.25rem; }
+  #bancada { padding: 1rem 1.25rem; }
+  .acoes { width: 100%; }
+  .acoes button { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .amostra, .cor i, .acoes button { transition: none; }
+  .amostra:active, .acoes button:active, .cor:active i { transform: none; }
+  .pingo { animation: none; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .amostra, #bancada, .sem-webgl .amostra, .sem-webgl #bancada {
+    background: var(--noite);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--osso);
+  }
+}
+</style>
+</head>
+<body>
+<canvas id="tinta" aria-hidden="true"></canvas>
+
+<main id="bacia">
+  <section id="palco" aria-labelledby="titulo">
+    <h1 id="titulo"><span>Pingue tinta.</span> <span>Arraste o vidro.</span></h1>
+    <button id="lente" type="button" aria-label="Lente de vidro. Arraste ou use as setas do teclado para mover."></button>
+  </section>
+
+  <fieldset>
+    <legend class="etiqueta">Vidro da lente</legend>
+    <div class="amostras">
+      <label class="amostra">
+        <input type="radio" name="vidro" id="vidro-jateado" value="0">
+        <strong>Jateado</strong>
+        <span class="uso">A superfície áspera espalha a luz e borra o fundo.</span>
+      </label>
+      <label class="amostra">
+        <input type="radio" name="vidro" id="vidro-canelado" value="1">
+        <strong>Canelado</strong>
+        <span class="uso">Os sulcos verticais fatiam a imagem em faixas.</span>
+      </label>
+      <label class="amostra">
+        <input type="radio" name="vidro" id="vidro-liquido" value="2" checked>
+        <strong>Líquido</strong>
+        <span class="uso">A borda curva puxa a imagem e separa as cores.</span>
+      </label>
+    </div>
+  </fieldset>
+
+  <section id="bancada" aria-label="Controles">
+    <fieldset class="tintas">
+      <legend>Tinta</legend>
+      <label class="cor" title="Alternar cores"><input type="radio" name="cor" id="cor-mistura" value="-1" checked aria-label="Alternar cores"><i class="mistura"></i></label>
+      <label class="cor" title="Açafrão"><input type="radio" name="cor" id="cor-acafrao" value="0" aria-label="Açafrão"><i style="--c: var(--acafrao)"></i></label>
+      <label class="cor" title="Garança"><input type="radio" name="cor" id="cor-garanca" value="1" aria-label="Garança"><i style="--c: var(--garanca)"></i></label>
+      <label class="cor" title="Verdete"><input type="radio" name="cor" id="cor-verdete" value="2" aria-label="Verdete"><i style="--c: var(--verdete)"></i></label>
+      <label class="cor" title="Índigo"><input type="radio" name="cor" id="cor-indigo" value="3" aria-label="Índigo"><i style="--c: var(--indigo)"></i></label>
+    </fieldset>
+    <label class="curva" for="curvatura">Curvatura
+      <input id="curvatura" type="range" min="0" max="100" value="62">
+    </label>
+    <div class="acoes">
+      <button id="pingar" class="principal" type="button">Pingar tinta</button>
+      <button id="limpar" type="button">Limpar tinta</button>
+      <button id="pausar" type="button">Pausar fundo</button>
+    </div>
+    <p id="aviso" hidden>O WebGL não está disponível no momento. Esta versão usa CSS e mostra um vidro mais simples.</p>
+  </section>
+  <p id="estado" class="oculto" role="status"></p>
+</main>
+
+<script id="frag" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+out vec4 saida;
+uniform vec2 uRes, uPx;
+uniform float uT, uCurva, uSolido;
+uniform vec4 uG[5];   // centro x, y, meia largura, meia altura
+uniform vec4 uM[5];   // raio, tipo de vidro, se é lente, tom escuro
+uniform vec4 uD[12];  // x, y, raio, cor
+uniform vec4 uR[6];   // x, y, idade, força
+uniform sampler2D uTitulo;
+uniform vec4 uTR;
+
+const vec3 NOITE = vec3(0.027, 0.122, 0.169);
+const vec3 OSSO = vec3(1.0, 0.953, 0.878);
+const vec3 ACAFRAO = vec3(0.961, 0.722, 0.239);
+const vec3 GARANCA = vec3(0.639, 0.149, 0.302);
+const vec3 VERDETE = vec3(0.184, 0.647, 0.557);
+const vec3 INDIGO = vec3(0.125, 0.169, 0.400);
+const vec3 PETROLEO = vec3(0.043, 0.267, 0.314);
+
+// Hash without Sine, de David Hoskins (licença MIT). Veja CREDITOS.md.
+float hash(vec2 p) {
+  vec3 a = fract(vec3(p.xyx) * 0.1031);
+  a += dot(a, a.yzx + 33.33);
+  return fract((a.x + a.y) * a.z);
+}
+float ruido(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+             mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.55;
+  for (int i = 0; i < 3; i++) {
+    v += a * ruido(p);
+    p = mat2(0.8, 0.6, -0.6, 0.8) * p * 1.9;
+    a *= 0.42;
+  }
+  return v;
+}
+vec3 pigmento(float i) {
+  return i < 0.5 ? ACAFRAO : i < 1.5 ? GARANCA : i < 2.5 ? VERDETE : INDIGO;
+}
+vec3 faixa(float id) {
+  float k = mod(id, 5.0);
+  return k < 0.5 ? PETROLEO : k < 1.5 ? INDIGO : k < 2.5 ? GARANCA : k < 3.5 ? NOITE : PETROLEO * 1.35;
+}
+
+// Cada pingo empurra o que já estava na água e preserva a área.
+vec3 marmore(vec2 p, float fosco) {
+  vec2 q = p / 380.0;
+  p += (vec2(ruido(q + uT * 0.05), ruido(q + 9.0 - uT * 0.05)) - 0.5) * 48.0;
+  vec3 soma = vec3(0.0);
+  float coberto = 0.0;
+  float e = 0.8 + fosco * 16.0;
+  for (int i = 0; i < 12; i++) {
+    float r = uD[i].z;
+    if (r < 0.5) continue;
+    vec2 d = p - uD[i].xy;
+    float l2 = max(dot(d, d), 0.01);
+    float l = sqrt(l2);
+    float a = 1.0 - smoothstep(r - e, r + e, l);
+    float anel = (1.0 - smoothstep(0.0, 1.8 + e, abs(l - r))) * 0.35;
+    vec3 c = mix(pigmento(uD[i].w), OSSO, anel);
+    soma += (1.0 - coberto) * a * c;
+    coberto += (1.0 - coberto) * a;
+    if (coberto > 0.99) return soma;
+    p = uD[i].xy + d * sqrt(max(0.0, 1.0 - r * r / l2));
+  }
+  q = p / 620.0;
+  float t = uT * 0.022;
+  vec2 w = vec2(fbm(q * 1.25 + vec2(0.0, t)), fbm(q * 1.25 + vec2(5.2, 1.3 - t)));
+  float v = fbm(q * 0.9 + 2.3 * w + vec2(1.7, 9.2)) * 15.0;
+  float id = floor(v), f = fract(v);
+  float borda = mix(0.04, 0.95, fosco);
+  vec3 col = mix(faixa(id), faixa(id + 1.0), smoothstep(1.0 - borda, 1.0, f));
+  float fio = 1.0 - smoothstep(0.0, 0.045 + fosco * 0.25, abs(f - 0.5));
+  float temFio = 1.0 - step(0.5, mod(id, 3.0));
+  col = mix(col, ACAFRAO, fio * temFio * (1.0 - fosco * 0.6));
+  return soma + (1.0 - coberto) * col;
+}
+vec3 cena(vec2 p, float fosco) {
+  vec3 col = marmore(p, fosco);
+  vec2 uv = (p - uTR.xy) / max(uTR.zw, vec2(1.0));
+  if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+    vec4 t = textureLod(uTitulo, uv, fosco * 4.0);
+    col = mix(col, NOITE, t.g * 0.62);
+    col = mix(col, OSSO, t.r);
+  }
+  return col;
+}
+float caixa(vec2 d, vec2 b, float r) {
+  vec2 q = abs(d) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+void main() {
+  vec2 p = gl_FragCoord.xy / uPx;
+  p.y = uRes.y - p.y;
+
+  vec2 desvio = vec2(0.0);
+  float brilho = 0.0;
+  for (int i = 0; i < 6; i++) {
+    float idade = uR[i].z;
+    if (idade < 0.0) continue;
+    vec2 d = p - uR[i].xy;
+    float l = length(d) + 0.001;
+    float x = l - idade * 430.0;
+    float env = exp(-x * x / 2600.0) * exp(-idade * 1.8) * uR[i].w;
+    desvio += d / l * sin(x * 0.1) * env * 24.0;
+    brilho += cos(x * 0.1) * env * dot(d / l, vec2(-0.6, -0.8));
+  }
+
+  float dist = 1e5, sombra = 0.0;
+  vec4 G = uG[0], M = uM[0];
+  for (int i = 0; i < 5; i++) {
+    if (uG[i].z < 1.0) continue;
+    float d = caixa(p - uG[i].xy, uG[i].zw, uM[i].x);
+    if (d < dist) { dist = d; G = uG[i]; M = uM[i]; }
+    float ds = caixa(p - uG[i].xy - vec2(0.0, 12.0), uG[i].zw, uM[i].x);
+    sombra = max(sombra, exp(-max(ds, 0.0) / 20.0));
+  }
+
+  vec3 fora = vec3(0.0), dentro = vec3(0.0);
+  if (dist > -0.7) fora = mix(cena(p + desvio, 0.0), NOITE, sombra * 0.36);
+
+  if (dist < 0.7) {
+    vec2 c = p - G.xy;
+    float lente = M.z;
+    vec2 n = vec2(
+      caixa(c + vec2(1, 0), G.zw, M.x) - caixa(c - vec2(1, 0), G.zw, M.x),
+      caixa(c + vec2(0, 1), G.zw, M.x) - caixa(c - vec2(0, 1), G.zw, M.x));
+    n /= max(length(n), 0.001);
+    float fundo = max(-dist, 0.0);
+    float bisel = mix(26.0, G.z * 0.72, lente);
+    float k = 1.0 - clamp(fundo / bisel, 0.0, 1.0);
+    float dobra = k * k * sqrt(k);
+    vec2 s = p + desvio;
+    s = mix(s, G.xy + (s - G.xy) * mix(1.0, 0.74, uCurva), lente);
+    s -= n * dobra * mix(38.0, G.z * 0.95, lente) * uCurva;
+
+    if (M.y < 0.5) {
+      vec2 grao = floor(p * 1.5);
+      s += (vec2(hash(grao), hash(grao + 71.0)) - 0.5) * 11.0;
+      dentro = cena(s, 0.72);
+      dentro = mix(dentro, OSSO, 0.1);
+    } else if (M.y < 1.5) {
+      float passo = mix(17.0, 23.0, lente);
+      float fx = fract(c.x / passo + 0.5) - 0.5;
+      s.x -= fx * passo * (1.2 + 3.0 * uCurva);
+      dentro = cena(s, 0.1);
+      dentro += fx * 0.2 + (1.0 - smoothstep(0.0, 0.07, abs(fx + 0.42))) * 0.14;
+    } else {
+      s += (vec2(ruido(p / 70.0 + uT * 0.25), ruido(p / 70.0 + 31.0 - uT * 0.25)) - 0.5) * 12.0 * uCurva;
+      vec2 sep = n * (1.0 + dobra * 15.0) * uCurva;
+      dentro = vec3(cena(s + sep, 0.0).r, cena(s, 0.0).g, cena(s - sep, 0.0).b);
+    }
+
+    dentro = mix(dentro, NOITE, max(M.w, uSolido * (1.0 - lente)));
+    float luz = dot(n, normalize(vec2(-0.6, -0.8)));
+    float aro = 1.0 - smoothstep(0.0, mix(1.6, 2.4, lente), abs(fundo - 1.4));
+    dentro += OSSO * aro * (0.16 + 0.74 * luz * luz);
+    dentro += OSSO * dobra * dobra * max(luz, 0.0) * mix(0.16, 0.34, lente);
+    dentro -= dobra * max(-luz, 0.0) * 0.12;
+  }
+
+  vec3 col = mix(dentro, fora, smoothstep(-0.7, 0.7, dist));
+  col += brilho * 0.22;
+  saida = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+</script>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const raiz = document.documentElement;
+  const tela = $("tinta"), bacia = $("bacia"), palco = $("palco"), titulo = $("titulo"), botaoLente = $("lente");
+  const amostras = [...document.querySelectorAll(".amostra")];
+  const menosMovimento = matchMedia("(prefers-reduced-motion: reduce)");
+  const maisSolido = matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more)");
+
+  const MAX_PINGOS = 12, MAX_VIVOS = 10, MAX_ONDAS = 6;
+  const DURACAO_ONDA = 2.6, DURACAO_PINGO = 0.9, HALO = 56;
+  const NOMES = ["açafrão", "garança", "verdete", "índigo"];
+  const CORES = ["--acafrao", "--garanca", "--verdete", "--indigo"];
+
+  // Pingos: do mais novo ao mais antigo, com posição proporcional à tela.
+  let pingos = [
+    { x: 0.86, y: 0.2, r: 0.62, cor: 0, nasce: -9 },
+    { x: 0.86, y: 0.2, r: 0.8, cor: 1, nasce: -9 },
+    { x: 0.87, y: 0.21, r: 0.85, cor: 2, nasce: -9 },
+    { x: 0.6, y: 0.56, r: 0.5, cor: 0, nasce: -9 },
+    { x: 0.6, y: 0.56, r: 0.7, cor: 3, nasce: -9 },
+  ];
+  let ondas = [];
+  let proximaCor = 1;
+  let pausado = menosMovimento.matches;
+  let tempoFundo = 14, agora = 0, anterior = 0, ultimoDesenho = 0;
+  let sujo = true, quadro = 0, escala = 1;
+  let medicao = { lentos: 0, total: 0, soma: 0 }, teste = null, adaptar = true;
+  let larguraCss = 1, alturaCss = 1;
+  let gl = null, loc = null, textura = null;
+
+  const lente = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, raio: 120, solta: false, arrastando: false, movida: false };
+
+  const telaTitulo = document.createElement("canvas");
+  let assinaturaTitulo = "", ajusteMarcado = 0;
+
+  /* ---------- WebGL ---------- */
+  const VERT = "#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}";
+
+  function compilar(tipo, fonte) {
+    const s = gl.createShader(tipo);
+    gl.shaderSource(s, fonte);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+      throw new Error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+
+  function iniciarWebGL() {
+    gl = tela.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
+    if (!gl) return false;
+    try {
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compilar(gl.VERTEX_SHADER, VERT));
+      gl.attachShader(prog, compilar(gl.FRAGMENT_SHADER, $("frag").textContent.trim()));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      gl.bindVertexArray(gl.createVertexArray());
+      loc = Object.fromEntries(["uRes", "uPx", "uT", "uCurva", "uSolido", "uG", "uM", "uD", "uR", "uTitulo", "uTR"]
+        .map((nome) => [nome, gl.getUniformLocation(prog, nome)]));
+      textura = gl.createTexture();
+      assinaturaTitulo = "";
+      gl.bindTexture(gl.TEXTURE_2D, textura);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      gl.uniform1i(loc.uTitulo, 0);
+      return true;
+    } catch (erro) {
+      console.error("Falha ao iniciar o WebGL:", erro);
+      gl = null;
+      return false;
+    }
+  }
+
+  function usarWebGL(ativo) {
+    raiz.classList.toggle("webgl", ativo);
+    raiz.classList.toggle("sem-webgl", !ativo);
+    $("aviso").hidden = ativo;
+    $("pausar").hidden = !ativo;
+    if (ativo) document.querySelectorAll(".pingo").forEach((el) => el.remove());
+    else gl = null;
+  }
+
+  // O título vira textura para a lente conseguir distorcê-lo. Vermelho: letras. Verde: halo escuro.
+  function pintarTitulo() {
+    if (!gl) return;
+    const area = titulo.getBoundingClientRect();
+    const dpr = Math.min(devicePixelRatio || 1, 2, 2048 / (area.width + HALO * 2));
+    const estilo = getComputedStyle(titulo);
+    const assinatura = [area.width, area.height, dpr, estilo.fontSize].join("|");
+    if (assinatura === assinaturaTitulo) return;
+    assinaturaTitulo = assinatura;
+    const c = telaTitulo;
+    c.width = Math.ceil((area.width + HALO * 2) * dpr);
+    c.height = Math.ceil((area.height + HALO * 2) * dpr);
+    const x = c.getContext("2d");
+    x.fillStyle = "#000";
+    x.fillRect(0, 0, c.width, c.height);
+    x.scale(dpr, dpr);
+    x.font = `${estilo.fontWeight} ${estilo.fontSize} ${estilo.fontFamily}`;
+    x.globalCompositeOperation = "lighter";
+    const linhas = [...titulo.querySelectorAll("span")].map((el) => {
+      const r = el.getBoundingClientRect();
+      const m = x.measureText(el.textContent);
+      const subida = m.fontBoundingBoxAscent ?? r.height * 0.8;
+      const descida = m.fontBoundingBoxDescent ?? r.height * 0.2;
+      return {
+        texto: el.textContent,
+        x: r.left - area.left + HALO,
+        y: r.top - area.top + HALO + (r.height - subida - descida) / 2 + subida,
+      };
+    });
+    const longe = c.width * 2;
+    x.save();
+    x.shadowColor = "#0f0";
+    x.shadowBlur = 26 * dpr;
+    x.shadowOffsetX = longe * dpr;
+    for (let i = 0; i < 2; i++) linhas.forEach((l) => x.fillText(l.texto, l.x - longe, l.y));
+    x.restore();
+    x.fillStyle = "#f00";
+    linhas.forEach((l) => x.fillText(l.texto, l.x, l.y));
+
+    gl.bindTexture(gl.TEXTURE_2D, textura);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    pedirQuadro();
+  }
+
+  /* ---------- Tamanho e posição ---------- */
+  function limites() {
+    const b = bacia.getBoundingClientRect(), p = palco.getBoundingClientRect();
+    const r = lente.raio;
+    return {
+      x0: r + 8, x1: Math.max(r + 8, b.width - r - 8),
+      y0: r + 8, y1: Math.max(r + 8, p.bottom - b.top - r),
+    };
+  }
+  const prender = (v, a, b) => Math.min(Math.max(v, a), b);
+
+  function ajustar() {
+    const larguraAntes = larguraCss;
+    const r = tela.getBoundingClientRect();
+    larguraCss = r.width || innerWidth;
+    alturaCss = r.height || innerHeight;
+    const b = bacia.getBoundingClientRect();
+    lente.raio = prender(b.width * 0.095, 84, 150);
+    botaoLente.style.setProperty("--lente", `${lente.raio * 2}px`);
+    const lim = limites();
+    if (!lente.movida) {
+      const t = titulo.getBoundingClientRect();
+      const estreito = b.width <= 760;
+      lente.x = t.right - b.left + lente.raio * (estreito ? -0.55 : 0.55);
+      lente.y = t.bottom - b.top + lente.raio * (estreito ? 0.8 : 0.4);
+    } else if (larguraAntes > 1 && !lente.arrastando) {
+      lente.x *= larguraCss / larguraAntes;
+      lente.ax *= larguraCss / larguraAntes;
+    }
+    if (lente.solta) {
+      lente.ax = prender(lente.ax, lim.x0, lim.x1);
+      lente.ay = prender(lente.ay, lim.y0, lim.y1);
+    } else if (!lente.arrastando) {
+      lente.x = lente.ax = prender(lente.x, lim.x0, lim.x1);
+      lente.y = lente.ay = prender(lente.y, lim.y0, lim.y1);
+    }
+    posicionarLente();
+    redimensionarTela();
+    pintarTitulo();
+    pedirQuadro();
+  }
+
+  function agendarAjuste() {
+    if (ajusteMarcado) return;
+    ajusteMarcado = requestAnimationFrame(() => {
+      ajusteMarcado = 0;
+      ajustar();
+    });
+  }
+
+  function redimensionarTela() {
+    if (!gl) return;
+    const teto = larguraCss <= 760 ? 1.25 : 1.5;
+    const dpr = Math.min(devicePixelRatio || 1, teto) * escala;
+    const largura = Math.max(1, Math.round(larguraCss * dpr));
+    const altura = Math.max(1, Math.round(alturaCss * dpr));
+    if (tela.width !== largura) tela.width = largura;
+    if (tela.height !== altura) tela.height = altura;
+    sujo = true;
+  }
+
+  function posicionarLente() {
+    botaoLente.style.transform = `translate3d(${lente.x - lente.raio}px, ${lente.y - lente.raio}px, 0)`;
+  }
+
+  /* ---------- Tinta e ondas ---------- */
+  const agoraReal = () => performance.now() / 1000;
+
+  function onda(x, y, forca) {
+    if (menosMovimento.matches || !gl) return;
+    ondas = [{ x, y, nasce: agoraReal(), forca }, ...ondas].slice(0, MAX_ONDAS);
+    pedirQuadro();
+  }
+
+  function pingar(x, y) {
+    const escolha = Number(document.querySelector('input[name="cor"]:checked').value);
+    const cor = escolha < 0 ? proximaCor : escolha;
+    if (escolha < 0) proximaCor = (proximaCor + 1) % NOMES.length;
+    if (!gl) { pingarCss(x, y, cor); return cor; }
+    const t = agoraReal();
+    const novo = { x: x / larguraCss, y: y / alturaCss, r: 0.8 + Math.random() * 0.4, cor, nasce: menosMovimento.matches ? -9 : t };
+    pingos = [novo, ...pingos]
+      .slice(0, MAX_PINGOS)
+      .map((p, i) => (i >= MAX_VIVOS && !p.some ? { ...p, some: t } : p));
+    onda(x, y, 1);
+    pedirQuadro();
+    return cor;
+  }
+
+  function pingarCss(x, y, cor) {
+    const el = document.createElement("span");
+    el.className = "pingo";
+    el.style.cssText = `left:${x}px;top:${y}px;background:var(${CORES[cor]})`;
+    bacia.before(el);
+    const todos = document.querySelectorAll(".pingo");
+    if (todos.length > MAX_VIVOS) todos[0].remove();
+  }
+
+  const suave = (v) => 1 - Math.pow(1 - prender(v, 0, 1), 4);
+  function raioPingo(p, base) {
+    const cresce = suave((agora - p.nasce) / DURACAO_PINGO);
+    const some = p.some ? (menosMovimento.matches ? 0 : 1 - suave((agora - p.some) / DURACAO_PINGO)) : 1;
+    return p.r * base * cresce * some;
+  }
+
+  /* ---------- Física da lente ---------- */
+  function moverLente(dt) {
+    if (!lente.solta) return;
+    const resposta = 0.42, amortecimento = 0.8;
+    const k = (2 * Math.PI / resposta) ** 2, c = 4 * Math.PI * amortecimento / resposta;
+    const passos = Math.max(1, Math.ceil(dt / 0.008)), h = dt / passos;
+    for (let i = 0; i < passos; i++) {
+      lente.vx += (-k * (lente.x - lente.ax) - c * lente.vx) * h;
+      lente.vy += (-k * (lente.y - lente.ay) - c * lente.vy) * h;
+      lente.x += lente.vx * h;
+      lente.y += lente.vy * h;
+    }
+    const parada = Math.hypot(lente.x - lente.ax, lente.y - lente.ay) < 0.2 && Math.hypot(lente.vx, lente.vy) < 4;
+    if (parada) Object.assign(lente, { x: lente.ax, y: lente.ay, vx: 0, vy: 0, solta: false });
+    posicionarLente();
+  }
+
+  function irPara(x, y) {
+    const lim = limites();
+    lente.ax = prender(x, lim.x0, lim.x1);
+    lente.ay = prender(y, lim.y0, lim.y1);
+    lente.movida = true;
+    if (menosMovimento.matches || !gl) {
+      Object.assign(lente, { x: lente.ax, y: lente.ay, vx: 0, vy: 0, solta: false });
+      posicionarLente();
+    } else {
+      lente.solta = true;
+    }
+    pedirQuadro();
+  }
+
+  const elastico = (v, a, b) => {
+    const passou = v < a ? v - a : v > b ? v - b : 0;
+    if (!passou) return v;
+    const dim = 260;
+    return prender(v, a, b) + (passou * dim * 0.55) / (dim + 0.55 * Math.abs(passou));
+  };
+
+  let pega = null;
+  botaoLente.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || pega) return;
+    botaoLente.setPointerCapture(e.pointerId);
+    pega = {
+      id: e.pointerId, mexeu: false,
+      dx: e.clientX - lente.x, dy: e.clientY - lente.y,
+      hist: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }],
+    };
+    lente.solta = false;
+    lente.arrastando = true;
+    lente.vx = lente.vy = 0;
+    pedirQuadro();
+  });
+  botaoLente.addEventListener("pointermove", (e) => {
+    if (!pega || e.pointerId !== pega.id) return;
+    const lim = limites();
+    lente.x = elastico(e.clientX - pega.dx, lim.x0, lim.x1);
+    lente.y = elastico(e.clientY - pega.dy, lim.y0, lim.y1);
+    lente.movida = true;
+    pega.mexeu = true;
+    pega.hist = [...pega.hist, { x: e.clientX, y: e.clientY, t: e.timeStamp }].filter((h) => e.timeStamp - h.t < 100);
+    posicionarLente();
+    pedirQuadro();
+  });
+  function soltar(e) {
+    if (!pega || e.pointerId !== pega.id) return;
+    const { mexeu, hist } = pega;
+    pega = null;
+    lente.arrastando = false;
+    if (!mexeu) return irPara(lente.x, lente.y);
+    const recentes = hist.filter((h) => e.timeStamp - h.t < 100);
+    const a = recentes[0], b = recentes[recentes.length - 1];
+    const dt = a && b ? (b.t - a.t) / 1000 : 0;
+    const vx = dt > 0.005 ? (b.x - a.x) / dt : 0;
+    const vy = dt > 0.005 ? (b.y - a.y) / dt : 0;
+    const projetar = (v) => (v / 1000) * 0.99 / (1 - 0.99);
+    lente.vx = vx;
+    lente.vy = vy;
+    irPara(lente.x + projetar(vx), lente.y + projetar(vy));
+  }
+  botaoLente.addEventListener("pointerup", soltar);
+  botaoLente.addEventListener("pointercancel", soltar);
+  botaoLente.addEventListener("keydown", (e) => {
+    const passo = e.shiftKey ? 96 : 32;
+    const d = { ArrowLeft: [-passo, 0], ArrowRight: [passo, 0], ArrowUp: [0, -passo], ArrowDown: [0, passo] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const base = lente.solta ? { x: lente.ax, y: lente.ay } : lente;
+    irPara(base.x + d[0], base.y + d[1]);
+  });
+
+  /* ---------- Cliques ---------- */
+  const ehControle = (alvo) => alvo.closest("#lente, .amostra, #bancada, .etiqueta");
+  let toque = null;
+  addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !(e.target instanceof Element)) return;
+    if (ehControle(e.target)) onda(e.clientX, e.clientY, 0.6);
+    else if (e.pointerType === "mouse") pingar(e.clientX, e.clientY);
+    else toque = e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+  });
+  // No toque, o pingo só cai ao soltar o dedo. Ao rolar a página, o navegador envia pointercancel.
+  addEventListener("pointerup", (e) => {
+    if (!toque || e.pointerId !== toque.id) return;
+    const parado = Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 10;
+    toque = null;
+    if (parado) pingar(e.clientX, e.clientY);
+  });
+  addEventListener("pointercancel", () => { toque = null; });
+
+  $("pingar").addEventListener("click", () => {
+    const area = palco.getBoundingClientRect();
+    const y0 = Math.max(area.top, 0), y1 = Math.max(y0 + 40, Math.min(area.bottom, alturaCss));
+    const cor = pingar(larguraCss * (0.15 + Math.random() * 0.7), y0 + (y1 - y0) * (0.2 + Math.random() * 0.7));
+    $("estado").textContent = `Pingo de ${NOMES[cor]}.`;
+  });
+  $("limpar").addEventListener("click", () => {
+    const t = agoraReal();
+    pingos = menosMovimento.matches ? [] : pingos.map((p) => (p.some ? p : { ...p, some: t }));
+    document.querySelectorAll(".pingo").forEach((el) => el.remove());
+    $("estado").textContent = "Tinta limpa.";
+    pedirQuadro();
+  });
+
+  function mostrarPausa() {
+    $("pausar").textContent = pausado ? "Mover fundo" : "Pausar fundo";
+  }
+  $("pausar").addEventListener("click", () => { pausado = !pausado; mostrarPausa(); pedirQuadro(); });
+  $("curvatura").addEventListener("input", pedirQuadro);
+  document.querySelectorAll('input[name="vidro"]').forEach((el) => el.addEventListener("change", pedirQuadro));
+  menosMovimento.addEventListener("change", () => {
+    pausado = menosMovimento.matches;
+    if (pausado) ondas = [];
+    mostrarPausa();
+    pedirQuadro();
+  });
+  maisSolido.addEventListener("change", pedirQuadro);
+
+  /* ---------- Desenho ---------- */
+  function vidros() {
+    const tipo = Number(document.querySelector('input[name="vidro"]:checked').value);
+    const b = bacia.getBoundingClientRect();
+    const estica = menosMovimento.matches ? 0 : 1;
+    const ex = prender(Math.abs(lente.vx) / 9000, 0, 0.12) * estica;
+    const ey = prender(Math.abs(lente.vy) / 9000, 0, 0.12) * estica;
+    const hx = lente.raio * (1 + ex - ey), hy = lente.raio * (1 + ey - ex);
+    const G = [lente.x + b.left, lente.y + b.top, hx, hy];
+    const M = [Math.min(hx, hy), tipo, 1, 0];
+    [...amostras, $("bancada")].forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const raio = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 24;
+      G.push(r.left + r.width / 2, r.top + r.height / 2, r.width / 2, r.height / 2);
+      M.push(raio, i < 3 ? i : 0, 0, i < 3 ? 0.6 : 0.74);
+    });
+    return { G, M };
+  }
+
+  function desenhar() {
+    const base = prender(Math.min(larguraCss, alturaCss) * 0.095, 42, 88);
+    const D = new Float32Array(MAX_PINGOS * 4), R = new Float32Array(MAX_ONDAS * 4).fill(-1);
+    pingos.forEach((p, i) => D.set([p.x * larguraCss, p.y * alturaCss, raioPingo(p, base), p.cor], i * 4));
+    ondas.forEach((o, i) => R.set([o.x, o.y, Math.max(0, agora - o.nasce), o.forca], i * 4));
+    const { G, M } = vidros();
+    const t = titulo.getBoundingClientRect();
+    gl.viewport(0, 0, tela.width, tela.height);
+    gl.uniform2f(loc.uRes, larguraCss, alturaCss);
+    gl.uniform2f(loc.uPx, tela.width / larguraCss, tela.height / alturaCss);
+    gl.uniform1f(loc.uT, tempoFundo);
+    gl.uniform1f(loc.uCurva, Number($("curvatura").value) / 100);
+    gl.uniform1f(loc.uSolido, maisSolido.matches ? 0.95 : 0);
+    gl.uniform4fv(loc.uG, G);
+    gl.uniform4fv(loc.uM, M);
+    gl.uniform4fv(loc.uD, D);
+    gl.uniform4fv(loc.uR, R);
+    gl.uniform4f(loc.uTR, t.left - HALO, t.top - HALO, t.width + HALO * 2, t.height + HALO * 2);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // Reduz a resolução se o aparelho não acompanha. Se isso não ajudar (tela limitada a 30 Hz), volta atrás.
+  function medir(dt) {
+    medicao = { lentos: medicao.lentos + (dt > 0.026 ? 1 : 0), total: medicao.total + 1, soma: medicao.soma + dt };
+    if (medicao.total < 50) return;
+    const media = medicao.soma / medicao.total, lento = medicao.lentos > 25;
+    medicao = { lentos: 0, total: 0, soma: 0 };
+    if (teste) {
+      if (media > teste.media * 0.9) {
+        escala = teste.escala;
+        adaptar = false;
+        redimensionarTela();
+      }
+      teste = null;
+    }
+    if (lento && adaptar && escala > 0.55) {
+      teste = { media, escala };
+      escala = Math.max(0.55, escala * 0.7);
+      redimensionarTela();
+    }
+  }
+
+  function pedirQuadro() {
+    sujo = true;
+    if (!quadro && !document.hidden) quadro = requestAnimationFrame(passo);
+  }
+
+  function passo(ms) {
+    quadro = 0;
+    agora = ms / 1000;
+    const bruto = anterior ? agora - anterior : 0.016;
+    const dt = Math.min(bruto, 0.05);
+    anterior = agora;
+
+    moverLente(dt);
+    ondas = ondas.filter((o) => agora - o.nasce < DURACAO_ONDA);
+    pingos = pingos.filter((p) => !p.some || agora - p.some < DURACAO_PINGO);
+    const tintaMexendo = pingos.some((p) => agora - p.nasce < DURACAO_PINGO || p.some);
+    const agindo = lente.solta || lente.arrastando || ondas.length > 0 || tintaMexendo;
+    const fundoVivo = Boolean(gl) && !pausado;
+    if (fundoVivo) tempoFundo += dt;
+
+    // Em repouso, o fundo roda a cerca de 30 quadros por segundo.
+    if (gl && (sujo || agindo || agora - ultimoDesenho > 0.03)) {
+      desenhar();
+      ultimoDesenho = agora;
+      sujo = false;
+    }
+    if (gl && (agindo || fundoVivo)) {
+      if (bruto < 0.25) medir(bruto);
+      if (!quadro) quadro = requestAnimationFrame(passo);
+    } else {
+      anterior = 0;
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      cancelAnimationFrame(quadro);
+      quadro = 0;
+    } else {
+      anterior = 0;
+      pedirQuadro();
+    }
+  });
+  addEventListener("scroll", pedirQuadro, { passive: true });
+  tela.addEventListener("webglcontextlost", (e) => { e.preventDefault(); usarWebGL(false); });
+  tela.addEventListener("webglcontextrestored", () => { usarWebGL(iniciarWebGL()); ajustar(); });
+
+  /* ---------- Início ---------- */
+  usarWebGL(iniciarWebGL());
+  mostrarPausa();
+  ajustar();
+  const observador = new ResizeObserver(agendarAjuste);
+  [bacia, palco, titulo, ...amostras, $("bancada")].forEach((el) => observador.observe(el));
+  addEventListener("resize", agendarAjuste);
+  if (document.fonts) {
+    document.fonts.load('400 80px "Dela Gothic One"', "Pingue tinta. Arraste o vidro.")
+      .then(() => { assinaturaTitulo = ""; ajustar(); })
+      .catch((erro) => console.warn("A fonte do título não carregou:", erro));
+  }
+})();
+</script>
+</body>
+</html>
